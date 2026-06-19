@@ -2,29 +2,41 @@ from fastapi import FastAPI, UploadFile, File
 import torch
 import soundfile as sf
 import numpy as np
-import sys
+import librosa
 import json
 import tempfile
 import os
 from datetime import datetime
-
-sys.path.insert(0, 'aasist')
-from models.AASIST import Model
+from model import AudioDetector
 
 app = FastAPI()
 
-# Load model once at startup
-with open('aasist/config/AASIST-L.conf', 'r') as f:
-    config = json.load(f)
-
-device = 'cpu'
-model = Model(config['model_config']).to(device)
-checkpoint = torch.load('aasist/models/weights/AASIST-L.pth', map_location=device)
-model.load_state_dict(checkpoint)
-model.eval()
-print("AASIST model ready!")
-
+# Settings — must match exactly what we used in training
+N_MFCC = 40
+MAX_LEN = 300
+SAMPLE_RATE = 16000
 LOG_FILE = "detections.log"
+
+# Load YOUR model instead of AASIST
+device = torch.device('cpu')
+model = AudioDetector().to(device)
+model.load_state_dict(torch.load('best_model.pth', map_location=device))
+model.eval()
+print("Your custom model loaded!")
+
+def extract_mfcc(audio, sr):
+    # Convert stereo to mono if needed
+    if len(audio.shape) > 1:
+        audio = audio.mean(axis=1)
+    # Extract MFCC fingerprint
+    mfcc = librosa.feature.mfcc(y=audio.astype(float), sr=sr, n_mfcc=N_MFCC)
+    # Pad or trim to fixed size
+    if mfcc.shape[1] < MAX_LEN:
+        pad = MAX_LEN - mfcc.shape[1]
+        mfcc = np.pad(mfcc, ((0, 0), (0, pad)), mode='constant')
+    else:
+        mfcc = mfcc[:, :MAX_LEN]
+    return mfcc
 
 def save_log(filename, score, verdict):
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -35,7 +47,7 @@ def save_log(filename, score, verdict):
 
 @app.get("/hello")
 def hello():
-    return {"message": "ok"}
+    return {"message": "ok", "model": "Custom CNN+Attention (91% accuracy)"}
 
 @app.get("/logs")
 def get_logs():
@@ -47,34 +59,35 @@ def get_logs():
 
 @app.post("/analyze")
 async def analyze(file: UploadFile = File(...)):
+    # Save uploaded file temporarily
     with tempfile.NamedTemporaryFile(delete=False, suffix=".wav") as tmp:
         contents = await file.read()
         tmp.write(contents)
         tmp_path = tmp.name
 
+    # Load and preprocess audio
     audio, sr = sf.read(tmp_path)
     os.unlink(tmp_path)
 
-    if len(audio.shape) > 1:
-        audio = audio.mean(axis=1)
+    # Extract MFCC features
+    mfcc = extract_mfcc(audio, sr)
 
-    audio = torch.FloatTensor(audio).unsqueeze(0)
+    # Convert to tensor: (40,300) → (1,1,40,300)
+    x = torch.FloatTensor(mfcc).unsqueeze(0).unsqueeze(0).to(device)
 
-    if audio.shape[1] < 64600:
-        audio = torch.nn.functional.pad(audio, (0, 64600 - audio.shape[1]))
-    else:
-        audio = audio[:, :64600]
-
+    # Run your model
     with torch.no_grad():
-        _, output = model(audio.to(device))
-        score = output[0][1].item()
+        output = model(x)
+        predicted = output.argmax(1).item()
+        confidence = torch.softmax(output, dim=1)[0][predicted].item()
 
-    verdict = "real" if score < 0 else "fake"
-    save_log(file.filename, score, verdict)
+    verdict = "real" if predicted == 0 else "fake"
+    save_log(file.filename, confidence, verdict)
 
     return {
-        "score": round(score, 4),
         "verdict": verdict,
+        "confidence": f"{confidence*100:.1f}%",
         "message": "REAL voice detected" if verdict == "real" else "FAKE/SPOOFED voice detected",
+        "model": "Custom CNN+Attention",
         "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     }
