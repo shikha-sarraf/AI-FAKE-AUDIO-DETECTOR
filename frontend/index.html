@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AudioGuard — AI Deepfake Audio Detector</title>
+  <meta name="description" content="Real-time dashboard for detecting AI-generated and spoofed audio using machine learning." />
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <!-- ── Header ─────────────────────────────────────────────────────────── -->
+  <header>
+    <div style="max-width:1200px;margin:0 auto;padding:0 24px;width:100%;display:flex;align-items:center;justify-content:space-between;">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">🎙</div>
+        <div>
+          <div class="brand-name">AudioGuard</div>
+          <div class="brand-sub">AI Anti-Spoofing Platform</div>
+        </div>
+      </div>
+
+      <div id="conn-pill" class="conn-pill" role="status" aria-live="polite">
+        <span id="conn-dot" class="conn-dot"></span>
+        <span id="conn-label">Connecting…</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- ── Main content ───────────────────────────────────────────────────── -->
+  <main class="page">
+
+    <!-- Stats -->
+    <section aria-label="Statistics" class="stats">
+      <div class="stat-card total">
+        <div class="stat-icon" aria-hidden="true">📊</div>
+        <div>
+          <div class="stat-label">Total Analyzed</div>
+          <div class="stat-value" id="stat-total">—</div>
+        </div>
+      </div>
+      <div class="stat-card real">
+        <div class="stat-icon" aria-hidden="true">✅</div>
+        <div>
+          <div class="stat-label">Real</div>
+          <div class="stat-value" id="stat-real">—</div>
+        </div>
+      </div>
+      <div class="stat-card fake">
+        <div class="stat-icon" aria-hidden="true">❌</div>
+        <div>
+          <div class="stat-label">Fake / Spoofed</div>
+          <div class="stat-value" id="stat-fake">—</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Upload + result card -->
+    <section aria-label="Upload audio file">
+      <div class="section-header">
+        <h2 class="section-title">Analyze Audio</h2>
+      </div>
+
+      <!-- Picker row -->
+      <div class="upload-row">
+        <!-- Hidden native file input -->
+        <input id="file-input" type="file" accept=".wav,.mp3,.ogg,.flac,.webm,audio/*"
+               aria-label="Select audio file" style="display:none" />
+
+        <!-- "Choose file" trigger -->
+        <button id="choose-btn" class="btn btn-ghost" type="button"
+                aria-label="Choose an audio file">
+          <span class="btn-icon" aria-hidden="true">📂</span>
+          Choose file
+        </button>
+
+        <!-- Selected filename chip -->
+        <span id="file-chip" class="file-chip" aria-live="polite">No file selected</span>
+
+        <!-- Analyze button -->
+        <button id="analyze-btn" class="btn btn-primary" type="button"
+                disabled aria-label="Send file to AI engine for analysis">
+          <span class="btn-icon" aria-hidden="true">🔍</span>
+          <span id="analyze-btn-label">Analyze</span>
+        </button>
+      </div>
+
+      <!-- Indeterminate progress bar (shown while waiting) -->
+      <div id="upload-progress" class="upload-progress" role="progressbar" aria-label="Upload progress">
+        <div class="progress-bar">
+          <div id="progress-fill" class="progress-fill"></div>
+        </div>
+        <div id="progress-label" class="progress-label">Analyzing…</div>
+      </div>
+
+      <!-- Result card (hidden until analysis completes) -->
+      <div id="result-card" class="result-card" aria-live="polite" hidden>
+        <div class="result-verdict-wrap">
+          <span id="result-icon" class="result-icon" aria-hidden="true"></span>
+          <span id="result-verdict" class="result-verdict"></span>
+        </div>
+        <div class="result-meta">
+          <div class="result-meta-item">
+            <span class="result-meta-label">Confidence</span>
+            <span id="result-confidence" class="result-meta-value"></span>
+          </div>
+          <div class="result-meta-item">
+            <span class="result-meta-label">File</span>
+            <span id="result-filename" class="result-meta-value"></span>
+          </div>
+          <div class="result-meta-item">
+            <span class="result-meta-label">Model</span>
+            <span id="result-model" class="result-meta-value"></span>
+          </div>
+          <div class="result-meta-item">
+            <span class="result-meta-label">Time</span>
+            <span id="result-time" class="result-meta-value"></span>
+          </div>
+        </div>
+        <p id="result-message" class="result-message"></p>
+      </div>
+    </section>
+
+    <!-- Results table -->
+    <section aria-label="Detection results">
+      <div class="section-header">
+        <h2 class="section-title">Detection Results</h2>
+        <span id="row-count" class="badge-count">0 records</span>
+      </div>
+
+      <div class="table-card">
+        <table class="results-table" aria-label="Audio analysis results">
+          <thead>
+            <tr>
+              <th scope="col">Time</th>
+              <th scope="col">File</th>
+              <th scope="col">Verdict</th>
+              <th scope="col">Confidence</th>
+              <th scope="col">Source</th>
+            </tr>
+          </thead>
+          <tbody id="results-tbody">
+            <!-- Populated by app.js -->
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Toast container -->
+  <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="false"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
