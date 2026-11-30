@@ -1,4 +1,5 @@
 from fastapi import FastAPI, UploadFile, File
+from fastapi.middleware.cors import CORSMiddleware
 import torch
 import soundfile as sf
 import numpy as np
@@ -10,6 +11,14 @@ from datetime import datetime
 from model import AudioDetector
 
 app = FastAPI()
+
+# Allow browser pages to call /logs directly (tighten origin list in production)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["GET", "POST"],
+    allow_headers=["*"],
+)
 
 # Settings — must match exactly what we used in training
 N_MFCC = 40
