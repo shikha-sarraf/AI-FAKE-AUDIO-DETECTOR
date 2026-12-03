@@ -22,10 +22,10 @@ app.add_middleware(
 
 SAMPLE_RATE = 16000
 LOG_FILE = "detections.log"
-CKPT = Path(__file__).resolve().parent / "models" / "spoofnet_logmel_cmvn.pt"
+CKPT = Path(__file__).resolve().parent / "models" / "spoofnet_itw_finetuned.pt"
 
-# Score > THRESHOLD means fake. Demo setting, adjust with: SPOOF_THRESHOLD=3.0 uvicorn ...
-THRESHOLD = float(os.environ.get("SPOOF_THRESHOLD", "3.0"))
+# Score > THRESHOLD means fake. Demo setting, adjust with: SPOOF_THRESHOLD=1.0 uvicorn ...
+THRESHOLD = float(os.environ.get("SPOOF_THRESHOLD", "1.0"))
 
 detector = SpoofDetector(CKPT)
 print(f"Loaded {detector.name}, threshold {THRESHOLD}")
