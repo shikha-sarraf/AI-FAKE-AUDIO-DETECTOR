@@ -1,18 +1,18 @@
 from fastapi import FastAPI, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
-import torch
 import soundfile as sf
 import numpy as np
 import librosa
-import json
+import math
 import tempfile
 import os
+from pathlib import Path
 from datetime import datetime
-from model import AudioDetector
+
+from spoof_model import SpoofDetector
 
 app = FastAPI()
 
-# Allow browser pages to call /logs directly (tighten origin list in production)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -20,43 +20,29 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Settings — must match exactly what we used in training
-N_MFCC = 40
-MAX_LEN = 300
 SAMPLE_RATE = 16000
 LOG_FILE = "detections.log"
+CKPT = Path(__file__).resolve().parent / "models" / "spoofnet_logmel_cmvn.pt"
 
-# Load YOUR model instead of AASIST
-device = torch.device('cpu')
-model = AudioDetector().to(device)
-model.load_state_dict(torch.load('best_model.pth', map_location=device))
-model.eval()
-print("Your custom model loaded!")
+# Score > THRESHOLD means fake. Demo setting, adjust with: SPOOF_THRESHOLD=3.0 uvicorn ...
+THRESHOLD = float(os.environ.get("SPOOF_THRESHOLD", "3.0"))
 
-def extract_mfcc(audio, sr):
-    # Convert stereo to mono if needed
-    if len(audio.shape) > 1:
-        audio = audio.mean(axis=1)
-    # Extract MFCC fingerprint
-    mfcc = librosa.feature.mfcc(y=audio.astype(float), sr=sr, n_mfcc=N_MFCC)
-    # Pad or trim to fixed size
-    if mfcc.shape[1] < MAX_LEN:
-        pad = MAX_LEN - mfcc.shape[1]
-        mfcc = np.pad(mfcc, ((0, 0), (0, pad)), mode='constant')
-    else:
-        mfcc = mfcc[:, :MAX_LEN]
-    return mfcc
+detector = SpoofDetector(CKPT)
+print(f"Loaded {detector.name}, threshold {THRESHOLD}")
+
 
 def save_log(filename, score, verdict):
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    log_entry = f"[{timestamp}] file={filename} score={score:.4f} verdict={verdict}\n"
+    entry = f"[{timestamp}] file={filename} score={score:.4f} verdict={verdict}\n"
     with open(LOG_FILE, "a") as f:
-        f.write(log_entry)
-    print(log_entry.strip())
+        f.write(entry)
+    print(entry.strip())
+
 
 @app.get("/hello")
 def hello():
-    return {"message": "ok", "model": "Custom CNN+Attention (91% accuracy)"}
+    return {"message": "ok", "model": detector.name, "threshold": THRESHOLD}
+
 
 @app.get("/logs")
 def get_logs():
@@ -66,37 +52,36 @@ def get_logs():
         lines = f.readlines()
     return {"total": len(lines), "logs": [l.strip() for l in lines]}
 
+
 @app.post("/analyze")
 async def analyze(file: UploadFile = File(...)):
-    # Save uploaded file temporarily
     with tempfile.NamedTemporaryFile(delete=False, suffix=".wav") as tmp:
-        contents = await file.read()
-        tmp.write(contents)
+        tmp.write(await file.read())
         tmp_path = tmp.name
+    try:
+        audio, sr = sf.read(tmp_path, dtype="float32")
+    finally:
+        os.unlink(tmp_path)
 
-    # Load and preprocess audio
-    audio, sr = sf.read(tmp_path)
-    os.unlink(tmp_path)
+    if audio.ndim > 1:                      # stereo -> mono
+        audio = audio.mean(axis=1)
+    if sr != SAMPLE_RATE:                   # the 16 kHz fix
+        audio = librosa.resample(audio, orig_sr=sr, target_sr=SAMPLE_RATE)
 
-    # Extract MFCC features
-    mfcc = extract_mfcc(audio, sr)
+    score, n_seg = detector.score(audio)
+    verdict = "fake" if score > THRESHOLD else "real"
 
-    # Convert to tensor: (40,300) → (1,1,40,300)
-    x = torch.FloatTensor(mfcc).unsqueeze(0).unsqueeze(0).to(device)
+    # Rough confidence from distance to the threshold (not a calibrated probability)
+    p_fake = 1.0 / (1.0 + math.exp(-(score - THRESHOLD)))
+    confidence = p_fake if verdict == "fake" else 1.0 - p_fake
 
-    # Run your model
-    with torch.no_grad():
-        output = model(x)
-        predicted = output.argmax(1).item()
-        confidence = torch.softmax(output, dim=1)[0][predicted].item()
-
-    verdict = "real" if predicted == 0 else "fake"
-    save_log(file.filename, confidence, verdict)
-
+    save_log(file.filename, score, verdict)
     return {
         "verdict": verdict,
         "confidence": f"{confidence*100:.1f}%",
         "message": "REAL voice detected" if verdict == "real" else "FAKE/SPOOFED voice detected",
-        "model": "Custom CNN+Attention",
-        "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        "model": detector.name,
+        "score": round(score, 3),
+        "segments": n_seg,
+        "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
     }
