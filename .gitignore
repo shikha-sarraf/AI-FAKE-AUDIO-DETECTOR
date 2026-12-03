@@ -3,3 +3,6 @@ __pycache__/
 .vscode/
 ai-engine/*.wav
 ml.zip
+*.wav
+*.mp3
+ai-engine/main_old.py
